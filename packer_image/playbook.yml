@@ -1,0 +1,94 @@
+---
+- name: Настройка сервера
+  hosts: all
+  become: true
+
+  pre_tasks:
+    - name: Ожидание завершения инициализации cloud-init
+      ansible.builtin.command:
+        cmd: cloud-init status --wait
+      changed_when: false
+
+  tasks:
+    - name: Обновление apt и установка пакетов
+      ansible.builtin.apt:
+        name:
+          - python3
+          - python3-pip
+          - python3-venv
+          - nginx
+        state: present
+        update_cache: true
+
+    - name: Создание директории приложения
+      ansible.builtin.file:
+        path: /opt/flask-app
+        state: directory
+        owner: www-data
+        group: www-data
+        mode: "0755"
+
+    - name: Копирование кода Flask и списка зависимостей
+      ansible.builtin.copy:
+        src: app/
+        dest: /opt/flask-app/
+        owner: www-data
+        group: www-data
+        mode: "0644"
+
+    - name: Установка зависимостей Python в виртуальное окружение
+      ansible.builtin.pip:
+        requirements: /opt/flask-app/requirements.txt
+        virtualenv: /opt/flask-app/venv
+        virtualenv_command: python3 -m venv
+
+    - name: Настройка владельца для venv
+      ansible.builtin.file:
+        path: /opt/flask-app/venv
+        owner: www-data
+        group: www-data
+        recurse: true
+
+    - name: Копирование systemd-службы
+      ansible.builtin.copy:
+        src: files/flask-app.service
+        dest: /etc/systemd/system/flask-app.service
+        mode: "0644"
+
+    - name: Включение службы Flask в автозагрузку
+      ansible.builtin.systemd:
+        name: flask-app
+        enabled: true
+        daemon_reload: true
+
+    - name: Настройка конфигурации Nginx
+      ansible.builtin.copy:
+        src: files/nginx.conf
+        dest: /etc/nginx/sites-available/flask-app
+        mode: "0644"
+
+    - name: Активация сайта Nginx и отключение дефолтного
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/flask-app
+        dest: /etc/nginx/sites-enabled/flask-app
+        state: link
+
+    - name: Удаление стандартного конфига Nginx
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+
+    - name: Проверка конфигурации Nginx
+      ansible.builtin.command:
+        cmd: nginx -t
+      changed_when: false
+
+    - name: Включение Nginx в автозагрузку
+      ansible.builtin.systemd:
+        name: nginx
+        enabled: true
+
+    - name: Очистка состояния cloud-init перед созданием образа
+      ansible.builtin.command:
+        cmd: cloud-init clean --logs
+      changed_when: true

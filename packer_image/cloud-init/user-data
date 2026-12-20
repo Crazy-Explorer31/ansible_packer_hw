@@ -1,0 +1,7 @@
+users:
+  - name: ubuntu
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    groups: users, admin
+    shell: /bin/bash
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGmAYyMsGhIpwLUfY7BL1WkNkTdi/BM7/3+owEPyBcmj stepan@excalibur

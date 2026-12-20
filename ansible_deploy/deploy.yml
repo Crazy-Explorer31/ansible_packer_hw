@@ -1,0 +1,116 @@
+- name: Запуск локальной ВМ из образа Packer в QEMU/KVM
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    vm_name: "flask-app-local"
+    base_image_path: "{{ (playbook_dir + '/../packer_image/output-ubuntu_flask/flask-app.qcow2') | realpath }}"
+    runtime_dir: "{{ playbook_dir }}/runtime"
+    vm_disk_path: "{{ runtime_dir }}/{{ vm_name }}.qcow2"
+    pid_file: "{{ runtime_dir }}/{{ vm_name }}.pid"
+    host_http_port: 8080
+    host_ssh_port: 2222
+    ssh_user: "ubuntu"
+    ssh_password: "ubuntu"
+
+  tasks:
+    - name: Создание директории для файлов запущенной ВМ
+      ansible.builtin.file:
+        path: "{{ runtime_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Проверка, запущена ли уже ВМ
+      ansible.builtin.command:
+        cmd: "pgrep -F {{ pid_file }}"
+      register: vm_check
+      failed_when: false
+      changed_when: false
+
+    - name: Копирование рабочего диска ВМ из образа Packer (если не создан)
+      ansible.builtin.copy:
+        src: "{{ base_image_path }}"
+        dest: "{{ vm_disk_path }}"
+        force: false
+        mode: "0644"
+
+
+    - name: Запуск ВМ в фоновом режиме через QEMU/KVM
+      ansible.builtin.command:
+        cmd: >
+          qemu-system-x86_64
+          -name {{ vm_name }}
+          -enable-kvm
+          -m 2048
+          -smp 2
+          -drive file="{{ vm_disk_path }}",format=qcow2,if=virtio
+          -net nic,model=virtio
+          -net user,hostfwd=tcp::{{ host_http_port }}-:80,hostfwd=tcp::{{ host_ssh_port }}-:22
+          -pidfile {{ pid_file }}
+          -daemonize
+          -display none
+      when: vm_check.rc != 0
+
+    - name: Вывод информации о локальном доступе
+      ansible.builtin.debug:
+        msg: "ВМ '{{ vm_name }}' запущена. HTTP: http://127.0.0.1:{{ host_http_port }}, SSH: localhost:{{ host_ssh_port }}"
+
+    - name: Ожидание полной загрузки SSH-демона на ВМ
+      ansible.builtin.wait_for:
+        host: "127.0.0.1"
+        port: "{{ host_ssh_port }}"
+        search_regex: OpenSSH
+        delay: 5
+        timeout: 180
+        state: started
+
+    - name: Добавление локальной ВМ в динамический inventory
+      ansible.builtin.add_host:
+        name: "127.0.0.1"
+        groups: flask_servers
+        ansible_port: "{{ host_ssh_port }}"
+        ansible_user: "{{ ssh_user }}"
+        ansible_ssh_private_key_file: "{{ (playbook_dir + '/../packer_image/packer_key') | realpath }}"
+        ansible_ssh_common_args: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+
+
+- name: Запуск служб и проверка HTTP на локальной ВМ
+  hosts: flask_servers
+  become: true
+  gather_facts: true
+
+  vars:
+    host_http_port: 8080
+
+  tasks:
+    - name: Включение автозапуска и запуск службы Flask
+      ansible.builtin.systemd:
+        name: flask-app
+        enabled: true
+        state: started
+
+    - name: Включение автозапуска и запуск службы Nginx
+      ansible.builtin.systemd:
+        name: nginx
+        enabled: true
+        state: started
+
+    - name: Проверка доступности приложения по HTTP (с хоста через проброс порта)
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ host_http_port }}"
+        method: GET
+        status_code: 200
+        return_content: true
+      delegate_to: localhost
+      become: false
+      register: http_check
+      retries: 5
+      delay: 3
+      until: http_check.status == 200
+
+
+
+    - name: Вывод ответа от Flask-приложения
+      ansible.builtin.debug:
+        msg: "Проверка успешна! Ответ сервера: {{ http_check.content }}"
