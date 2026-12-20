@@ -29,4 +29,5 @@ curl http://localhost:8080
 ```
 
 Демонстрация
-<video controls src="demo.mp4" title="Title"></video>
+
+<video src="./demo.mp4" controls width="75%">Видео не поддерживается. <a href="./demo.mp4">Открыть demo.mp4</a></video>
