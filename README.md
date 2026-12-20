@@ -30,4 +30,7 @@ curl http://localhost:8080
 
 Демонстрация
 
-<video src="./demo.mp4" controls width="75%">Видео не поддерживается. <a href="./demo.mp4">Открыть demo.mp4</a></video>
+
+
+https://github.com/user-attachments/assets/317e626e-139e-4ab0-bcbb-4a05856a3272
+
